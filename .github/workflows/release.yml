@@ -33,6 +33,7 @@ on:
 
 jobs:
   build:
+    if: github.repository == 'MHSanaei/3x-ui'
     permissions:
       contents: write
     strategy:
@@ -180,6 +181,7 @@ jobs:
   #  Windows Build
   # =================================
   build-windows:
+    if: github.repository == 'MHSanaei/3x-ui'
     name: Build for Windows
     permissions:
       contents: write

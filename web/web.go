@@ -261,6 +261,17 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 // jobs) which the panel relies on for periodic maintenance and monitoring.
 func (s *Server) startTask(restartXray bool) {
 	s.customGeoService.EnsureOnStartup()
+	if err := (&service.DisasterService{}).MigrateLegacyNode(); err != nil {
+		logger.Warning("migrate legacy disaster node failed:", err)
+	}
+	if err := s.settingService.EnsureHTTP200TestURL(); err != nil {
+		logger.Warning("migrate outbound HTTP test URL failed:", err)
+	}
+	if changed, err := s.settingService.EnsureClientIPAccessLog(); err != nil {
+		logger.Warning("enable client IP access log failed:", err)
+	} else if changed {
+		restartXray = true
+	}
 	if restartXray {
 		err := s.xrayService.RestartXray(true)
 		if err != nil {
@@ -283,6 +294,7 @@ func (s *Server) startTask(restartXray bool) {
 	go func() {
 		time.Sleep(time.Second * 5)
 		s.cron.AddJob("@every 5s", job.NewXrayTrafficJob())
+		s.cron.AddFunc("@every 1s", func() { (&service.DisasterService{}).Tick() })
 	}()
 
 	// check client ips from log file every 10 sec

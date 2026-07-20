@@ -49,6 +49,8 @@ type Inbound struct {
 	Total                int64                `json:"total" form:"total"`                                                                              // Total traffic limit in bytes
 	AllTime              int64                `json:"allTime" form:"allTime" gorm:"default:0"`                                                         // All-time traffic usage
 	Remark               string               `json:"remark" form:"remark"`                                                                            // Human-readable remark
+	Category             string               `json:"category" form:"category" gorm:"index"`                                                           // User-defined inbound category
+	DisplayOrder         int                  `json:"displayOrder" form:"displayOrder" gorm:"index"`                                                   // User-defined list order
 	Enable               bool                 `json:"enable" form:"enable" gorm:"index:idx_enable_traffic_reset,priority:1"`                           // Whether the inbound is enabled
 	ExpiryTime           int64                `json:"expiryTime" form:"expiryTime"`                                                                    // Expiration timestamp
 	TrafficReset         string               `json:"trafficReset" form:"trafficReset" gorm:"default:never;index:idx_enable_traffic_reset,priority:2"` // Traffic reset schedule

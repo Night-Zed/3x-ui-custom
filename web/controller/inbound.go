@@ -70,9 +70,12 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 	g.POST("/add", a.addInbound)
 	g.POST("/del/:id", a.delInbound)
 	g.POST("/update/:id", a.updateInbound)
+	g.POST("/reorder", a.reorderInbounds)
 	g.POST("/setEnable/:id", a.setInboundEnable)
 	g.POST("/clientIps/:email", a.getClientIps)
+	g.POST("/:id/clientIps/:email", a.getClientIPHistory)
 	g.POST("/clearClientIps/:email", a.clearClientIps)
+	g.POST("/:id/clientIps/:email/block", a.blockClientIP)
 	g.POST("/addClient", a.addInboundClient)
 	g.POST("/:id/copyClients", a.copyInboundClients)
 	g.POST("/:id/delClient/:clientId", a.delInboundClient)
@@ -89,10 +92,61 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 	g.POST("/:id/delClientByEmail/:email", a.delInboundClientByEmail)
 }
 
+// blockClientIP records an inbound/client/IP deny rule. The actual Xray
+// template mutation is deliberately kept in the inbound service so the
+// matcher always includes all three dimensions and never becomes a global IP
+// ban.
+func (a *InboundController) blockClientIP(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		jsonObj(c, "", err)
+		return
+	}
+	err = a.inboundService.SetClientIPBlocked(id, c.Param("email"), c.PostForm("ip"), c.PostForm("blocked") == "true")
+	if err == nil {
+		err = a.xrayService.RestartXray(true)
+	}
+	jsonObj(c, "", err)
+}
+
+func (a *InboundController) getClientIPHistory(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		jsonObj(c, "", err)
+		return
+	}
+	records, err := a.inboundService.GetClientIPRecords(id, c.Param("email"))
+	jsonObj(c, records, err)
+}
+
 type CopyInboundClientsRequest struct {
 	SourceInboundID int      `form:"sourceInboundId" json:"sourceInboundId"`
 	ClientEmails    []string `form:"clientEmails" json:"clientEmails"`
 	Flow            string   `form:"flow" json:"flow"`
+}
+
+type ReorderInboundsRequest struct {
+	IDs string `form:"ids"`
+}
+
+func (a *InboundController) reorderInbounds(c *gin.Context) {
+	var request ReorderInboundsRequest
+	if err := c.ShouldBind(&request); err != nil {
+		jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundUpdateSuccess"), err)
+		return
+	}
+	var ids []int
+	if err := json.Unmarshal([]byte(request.IDs), &ids); err != nil {
+		jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundUpdateSuccess"), err)
+		return
+	}
+	user := session.GetLoginUser(c)
+	if err := a.inboundService.SetInboundOrder(user.Id, ids); err != nil {
+		jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundUpdateSuccess"), err)
+		return
+	}
+	a.broadcastInboundsUpdate(user.Id)
+	jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundUpdateSuccess"), nil)
 }
 
 // getInbounds retrieves the list of inbounds for the logged-in user.

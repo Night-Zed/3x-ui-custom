@@ -2,6 +2,7 @@ package controller
 
 import (
 	"encoding/json"
+	"fmt"
 
 	"github.com/mhsanaei/3x-ui/v3/util/common"
 	"github.com/mhsanaei/3x-ui/v3/web/service"
@@ -18,6 +19,7 @@ type XraySettingController struct {
 	XrayService        service.XrayService
 	WarpService        service.WarpService
 	NordService        service.NordService
+	DisasterService    service.DisasterService
 }
 
 // NewXraySettingController creates a new XraySettingController and initializes its routes.
@@ -40,6 +42,48 @@ func (a *XraySettingController) initRouter(g *gin.RouterGroup) {
 	g.POST("/update", a.updateSetting)
 	g.POST("/resetOutboundsTraffic", a.resetOutboundsTraffic)
 	g.POST("/testOutbound", a.testOutbound)
+	g.POST("/disaster", a.getDisaster)
+	g.POST("/disaster/node", a.saveDisasterNode)
+	g.POST("/disaster/mode", a.saveDisasterMode)
+	g.POST("/disaster/toggle", a.toggleDisasterMode)
+}
+
+func (a *XraySettingController) getDisaster(c *gin.Context) {
+	cfg, err := a.DisasterService.Get()
+	jsonObj(c, cfg, err)
+}
+
+func (a *XraySettingController) saveDisasterNode(c *gin.Context) {
+	var node map[string]any
+	if err := json.Unmarshal([]byte(c.PostForm("node")), &node); err != nil {
+		jsonObj(c, "", err)
+		return
+	}
+	jsonObj(c, "", a.DisasterService.SaveNode(node))
+}
+
+func (a *XraySettingController) saveDisasterMode(c *gin.Context) {
+	var rules []int
+	var tags []string
+	if err := json.Unmarshal([]byte(c.PostForm("ruleIndexes")), &rules); err != nil {
+		jsonObj(c, "", err)
+		return
+	}
+	if raw := c.PostForm("outboundTags"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &tags); err != nil {
+			jsonObj(c, "", err)
+			return
+		}
+	}
+	interval := 0
+	if raw := c.PostForm("interval"); raw != "" {
+		_, _ = fmt.Sscanf(raw, "%d", &interval)
+	}
+	jsonObj(c, "", a.DisasterService.SaveMode(c.PostForm("kind"), rules, tags, interval))
+}
+
+func (a *XraySettingController) toggleDisasterMode(c *gin.Context) {
+	jsonObj(c, "", a.DisasterService.SetEnabled(c.PostForm("kind"), c.PostForm("enabled") == "true"))
 }
 
 // getXraySetting retrieves the Xray configuration template, inbound tags, and outbound test URL.
@@ -76,14 +120,16 @@ func (a *XraySettingController) getXraySetting(c *gin.Context) {
 		clientReverseTags = "[]"
 	}
 	outboundTestUrl, _ := a.SettingService.GetXrayOutboundTestUrl()
+	outboundMetadata, _ := a.SettingService.GetOutboundMetadata()
 	if outboundTestUrl == "" {
-		outboundTestUrl = "https://www.google.com/generate_204"
+		outboundTestUrl = "https://www.google.com/"
 	}
 	xrayResponse := map[string]any{
 		"xraySetting":       json.RawMessage(xraySetting),
 		"inboundTags":       json.RawMessage(inboundTags),
 		"clientReverseTags": json.RawMessage(clientReverseTags),
 		"outboundTestUrl":   outboundTestUrl,
+		"outboundMetadata":  json.RawMessage(outboundMetadata),
 	}
 	result, err := json.Marshal(xrayResponse)
 	if err != nil {
@@ -102,9 +148,17 @@ func (a *XraySettingController) updateSetting(c *gin.Context) {
 	}
 	outboundTestUrl := c.PostForm("outboundTestUrl")
 	if outboundTestUrl == "" {
-		outboundTestUrl = "https://www.google.com/generate_204"
+		outboundTestUrl = "https://www.google.com/"
 	}
 	if err := a.SettingService.SetXrayOutboundTestUrl(outboundTestUrl); err != nil {
+		jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), err)
+		return
+	}
+	outboundMetadata := c.PostForm("outboundMetadata")
+	if outboundMetadata == "" {
+		outboundMetadata = "{}"
+	}
+	if err := a.SettingService.SetOutboundMetadata(outboundMetadata); err != nil {
 		jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), err)
 		return
 	}

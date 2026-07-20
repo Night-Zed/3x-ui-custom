@@ -8,6 +8,7 @@ import {
   UploadOutlined,
   ClusterOutlined,
   DatabaseOutlined,
+  AlertOutlined,
   CodeOutlined,
   QuestionCircleOutlined,
 } from '@ant-design/icons-vue';
@@ -20,6 +21,7 @@ import RoutingTab from './RoutingTab.vue';
 import OutboundsTab from './OutboundsTab.vue';
 import BalancersTab from './BalancersTab.vue';
 import DnsTab from './DnsTab.vue';
+import DisasterTab from './DisasterTab.vue';
 import WarpModal from './WarpModal.vue';
 import NordModal from './NordModal.vue';
 import JsonEditor from '@/components/JsonEditor.vue';
@@ -36,6 +38,7 @@ const {
   xraySetting,
   templateSettings,
   outboundTestUrl,
+  outboundMetadata,
   inboundTags,
   clientReverseTags,
   restartResult,
@@ -336,7 +339,7 @@ onBeforeUnmount(() => {
                       </template>
                       <OutboundsTab :template-settings="templateSettings" :outbounds-traffic="outboundsTraffic"
                         :outbound-test-states="outboundTestStates" :testing-all="testingAll"
-                        :inbound-tags="inboundTags" :is-mobile="isMobile"
+                        :inbound-tags="inboundTags" :is-mobile="isMobile" :outbound-metadata="outboundMetadata"
                         @reset-traffic="resetOutboundsTraffic" @test="onTestOutbound"
                         @test-all="onTestAllOutbounds" @delete="onDeleteOutbound"
                         @show-warp="showWarp" @show-nord="showNord" />
@@ -361,6 +364,14 @@ onBeforeUnmount(() => {
                         <span v-if="!isMobile">DNS</span>
                       </template>
                       <DnsTab :template-settings="templateSettings" />
+                    </a-tab-pane>
+
+                    <a-tab-pane key="tpl-disaster" class="tab-pane">
+                      <template #tab>
+                        <a-tooltip :title="isMobile ? '容灾切换' : null"><AlertOutlined /></a-tooltip>
+                        <span v-if="!isMobile">容灾切换</span>
+                      </template>
+                      <DisasterTab :template-settings="templateSettings" :has-unsaved-changes="!saveDisabled" @refresh="fetchAll" />
                     </a-tab-pane>
 
                     <a-tab-pane key="tpl-advanced" class="tab-pane">

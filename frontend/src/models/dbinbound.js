@@ -12,6 +12,7 @@ export class DBInbound {
         this.total = 0;
         this.allTime = 0;
         this.remark = "";
+        this.category = "";
         this.enable = true;
         this.expiryTime = 0;
         this.trafficReset = "never";

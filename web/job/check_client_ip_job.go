@@ -29,6 +29,7 @@ type IPWithTimestamp struct {
 type CheckClientIpJob struct {
 	lastClear     int64
 	disAllowedIps []string
+	logOffset     int64
 }
 
 var job *CheckClientIpJob
@@ -57,6 +58,11 @@ const ipStaleAfterSeconds = int64(30 * 60)
 // NewCheckClientIpJob creates a new client IP monitoring job instance.
 func NewCheckClientIpJob() *CheckClientIpJob {
 	job = new(CheckClientIpJob)
+	if path, err := xray.GetAccessLogPath(); err == nil {
+		if info, statErr := os.Stat(path); statErr == nil {
+			job.logOffset = info.Size()
+		}
+	}
 	return job
 }
 
@@ -72,18 +78,11 @@ func (j *CheckClientIpJob) Run() {
 
 	if isAccessLogAvailable {
 		if runtime.GOOS == "windows" {
-			if iplimitActive {
-				shouldClearAccessLog = j.processLogFile()
-			}
+			shouldClearAccessLog = j.processLogFile()
 		} else {
-			if iplimitActive {
-				if f2bInstalled {
-					shouldClearAccessLog = j.processLogFile()
-				} else {
-					if !f2bInstalled {
-						logger.Warning("[LimitIP] Fail2Ban is not installed, Please install Fail2Ban from the x-ui bash menu.")
-					}
-				}
+			shouldClearAccessLog = j.processLogFile()
+			if iplimitActive && !f2bInstalled {
+				logger.Warning("[LimitIP] Fail2Ban is not installed, Please install Fail2Ban from the x-ui bash menu.")
 			}
 		}
 	}
@@ -110,6 +109,7 @@ func (j *CheckClientIpJob) clearAccessLog() {
 
 	err = os.Truncate(accessLogPath, 0)
 	j.checkError(err)
+	j.logOffset = 0
 
 	j.lastClear = time.Now().Unix()
 }
@@ -151,7 +151,17 @@ func (j *CheckClientIpJob) processLogFile() bool {
 
 	accessLogPath, _ := xray.GetAccessLogPath()
 	file, _ := os.Open(accessLogPath)
+	if file == nil {
+		return false
+	}
 	defer file.Close()
+	if info, err := file.Stat(); err == nil && info.Size() < j.logOffset {
+		j.logOffset = 0
+	}
+	if _, err := file.Seek(j.logOffset, io.SeekStart); err != nil {
+		j.checkError(err)
+		return false
+	}
 
 	// Track IPs with their last seen timestamp
 	inboundClientIps := make(map[string]map[string]int64, 100)
@@ -201,6 +211,9 @@ func (j *CheckClientIpJob) processLogFile() bool {
 	}
 	if err := scanner.Err(); err != nil {
 		j.checkError(err)
+	}
+	if offset, err := file.Seek(0, io.SeekCurrent); err == nil {
+		j.logOffset = offset
 	}
 
 	shouldCleanLog := false
@@ -374,8 +387,25 @@ func (j *CheckClientIpJob) updateInboundClientIps(inboundClientIps *model.Inboun
 	}
 
 	if !clientFound || limitIp <= 0 || !inbound.Enable {
-		// No limit or inbound disabled, just update and return
-		jsonIps, _ := json.Marshal(newIpsWithTime)
+		// IP history is retained even when Limit IP is disabled. It is
+		// panel history, not a live-limit window.
+		var oldIps []IPWithTimestamp
+		_ = json.Unmarshal([]byte(inboundClientIps.Ips), &oldIps)
+		all := map[string]int64{}
+		for _, item := range oldIps {
+			all[item.IP] = item.Timestamp
+		}
+		for _, item := range newIpsWithTime {
+			if item.Timestamp > all[item.IP] {
+				all[item.IP] = item.Timestamp
+			}
+		}
+		history := make([]IPWithTimestamp, 0, len(all))
+		for ip, timestamp := range all {
+			history = append(history, IPWithTimestamp{IP: ip, Timestamp: timestamp})
+		}
+		sort.Slice(history, func(i, j int) bool { return history[i].Timestamp > history[j].Timestamp })
+		jsonIps, _ := json.Marshal(history)
 		inboundClientIps.Ips = string(jsonIps)
 		db := database.GetDB()
 		db.Save(inboundClientIps)
@@ -388,9 +418,9 @@ func (j *CheckClientIpJob) updateInboundClientIps(inboundClientIps *model.Inboun
 		json.Unmarshal([]byte(inboundClientIps.Ips), &oldIpsWithTime)
 	}
 
-	// Merge old and new IPs, evicting entries that haven't been
-	// re-observed in a while. See mergeClientIps / #4077 for why.
-	ipMap := mergeClientIps(oldIpsWithTime, newIpsWithTime, time.Now().Unix()-ipStaleAfterSeconds)
+	// Preserve the complete history. Only the current scan's live set counts
+	// toward Limit IP, so old records cannot consume a live slot.
+	ipMap := mergeClientIps(oldIpsWithTime, newIpsWithTime, 0)
 
 	// only ips seen in this scan count toward the limit. see
 	// partitionLiveIps.
@@ -439,11 +469,10 @@ func (j *CheckClientIpJob) updateInboundClientIps(inboundClientIps *model.Inboun
 		keptLive = liveIps
 	}
 
-	// keep kept-live + historical in the blob so the panel keeps showing
-	// recently seen ips. banned live ips are already in the fail2ban log
-	// and will reappear in the next scan if they reconnect.
-	dbIps := make([]IPWithTimestamp, 0, len(keptLive)+len(historicalIps))
-	dbIps = append(dbIps, keptLive...)
+	// Store the complete history, including an IP banned by the legacy Limit
+	// IP feature, so the new source-IP view remains an audit trail.
+	dbIps := make([]IPWithTimestamp, 0, len(liveIps)+len(historicalIps))
+	dbIps = append(dbIps, liveIps...)
 	dbIps = append(dbIps, historicalIps...)
 	jsonIps, _ := json.Marshal(dbIps)
 	inboundClientIps.Ips = string(jsonIps)

@@ -28,6 +28,7 @@ import { HttpUtil, ObjectUtil, SizeFormatter, IntlUtil, ColorUtils } from '@/uti
 import { DBInbound } from '@/models/dbinbound.js';
 import { Inbound } from '@/models/inbound.js';
 import InfinityIcon from '@/components/InfinityIcon.vue';
+import TableSortable, { TableSortableTrigger } from '@/components/TableSortable.vue';
 import ClientRowTable from './ClientRowTable.vue';
 import { useDatepicker } from '@/composables/useDatepicker.js';
 
@@ -82,14 +83,16 @@ const searchKey = ref(savedFilterState.searchKey || '');
 const filterBy = ref(savedFilterState.filterBy || '');
 const protocolFilter = ref(savedFilterState.protocolFilter || '');
 const nodeFilter = ref(savedFilterState.nodeFilter || '');
+const categoryFilter = ref(savedFilterState.categoryFilter || '');
 
-watch([enableFilter, searchKey, filterBy, protocolFilter, nodeFilter], () => {
+watch([enableFilter, searchKey, filterBy, protocolFilter, nodeFilter, categoryFilter], () => {
   localStorage.setItem(FILTER_STATE_KEY, JSON.stringify({
     enableFilter: enableFilter.value,
     searchKey: searchKey.value,
     filterBy: filterBy.value,
     protocolFilter: protocolFilter.value,
     nodeFilter: nodeFilter.value,
+    categoryFilter: categoryFilter.value,
   }));
 });
 
@@ -117,9 +120,14 @@ const nodeOptions = computed(() => {
   return [...values.entries()].map(([value, label]) => ({ value, label }));
 });
 
+const categoryOptions = computed(() => [...new Set(
+  props.dbInbounds.map((i) => i.category?.trim()).filter(Boolean),
+)].sort());
+
 function applySecondaryFilters(rows) {
   return rows.filter((dbInbound) => {
     if (protocolFilter.value && dbInbound.protocol !== protocolFilter.value) return false;
+    if (categoryFilter.value && dbInbound.category?.trim() !== categoryFilter.value) return false;
     if (nodeFilter.value) {
       const nodeValue = dbInbound.nodeId == null ? 'local' : String(dbInbound.nodeId);
       if (nodeValue !== nodeFilter.value) return false;
@@ -186,6 +194,7 @@ const sortFns = {
   id: (a, b) => a.id - b.id,
   enable: (a, b) => Number(a.enable) - Number(b.enable),
   remark: (a, b) => (a.remark || '').localeCompare(b.remark || ''),
+  category: (a, b) => (a.category || '').localeCompare(b.category || ''),
   port: (a, b) => a.port - b.port,
   protocol: (a, b) => a.protocol.localeCompare(b.protocol),
   traffic: (a, b) => (a.up + a.down) - (b.up + b.down),
@@ -208,6 +217,18 @@ const sortedInbounds = computed(() => {
   return order === 'descend' ? sorted.reverse() : sorted;
 });
 
+const canReorder = computed(() => !enableFilter.value && !searchKey.value && !protocolFilter.value
+  && !nodeFilter.value && !categoryFilter.value && !sortState.value.column);
+
+async function onReorder(sourceIndex, targetIndex) {
+  if (!canReorder.value) return;
+  const rows = [...sortedInbounds.value];
+  const [moved] = rows.splice(sourceIndex, 1);
+  rows.splice(targetIndex, 0, moved);
+  const msg = await HttpUtil.post('/panel/api/inbounds/reorder', { ids: JSON.stringify(rows.map((row) => row.id)) });
+  if (msg?.success) emit('refresh');
+}
+
 function onTableChange(_pag, _filters, sorter) {
   sortState.value = {
     column: sorter?.columnKey || sorter?.field || null,
@@ -226,15 +247,22 @@ watch([searchKey, filterBy], () => {
 const hasAnyRemark = computed(() =>
   props.dbInbounds.some((i) => typeof i?.remark === 'string' && i.remark.trim() !== ''),
 );
+const hasAnyCategory = computed(() =>
+  props.dbInbounds.some((i) => typeof i?.category === 'string' && i.category.trim() !== ''),
+);
 
 const desktopColumns = computed(() => {
   const cols = [
+    { title: '', key: 'sort', align: 'center', width: 28 },
     sortableCol({ title: 'ID', dataIndex: 'id', key: 'id', align: 'right', width: 30 }, 'id'),
     { title: t('pages.inbounds.operate'), key: 'action', align: 'center', width: 60 },
     sortableCol({ title: t('pages.inbounds.enable'), key: 'enable', align: 'center', width: 35 }, 'enable'),
   ];
   if (hasAnyRemark.value) {
     cols.push(sortableCol({ title: t('pages.inbounds.remark'), dataIndex: 'remark', key: 'remark', align: 'center', width: 60 }, 'remark'));
+  }
+  if (hasAnyCategory.value) {
+    cols.push(sortableCol({ title: t('pages.inbounds.category'), dataIndex: 'category', key: 'category', align: 'center', width: 60 }, 'category'));
   }
   if (props.hasActiveNode) {
     cols.push(sortableCol({ title: t('pages.inbounds.node'), key: 'node', align: 'center', width: 60 }, 'node'));
@@ -384,6 +412,12 @@ function showQrCodeMenu(dbInbound) {
             {{ protocol }}
           </a-select-option>
         </a-select>
+        <a-select v-if="categoryOptions.length > 0" v-model:value="categoryFilter" allow-clear
+          :placeholder="t('pages.inbounds.category')" :size="isMobile ? 'small' : 'middle'" :style="{ width: '150px' }">
+          <a-select-option v-for="category in categoryOptions" :key="category" :value="category">
+            {{ category }}
+          </a-select-option>
+        </a-select>
         <a-select v-if="hasActiveNode && nodeOptions.length > 0" v-model:value="nodeFilter" allow-clear
           :placeholder="t('pages.inbounds.node')" :size="isMobile ? 'small' : 'middle'" :style="{ width: '170px' }">
           <a-select-option v-for="node in nodeOptions" :key="node.value" :value="node.value">
@@ -403,6 +437,7 @@ function showQrCodeMenu(dbInbound) {
               :class="{ 'is-expanded': isExpanded(record.id) }" />
             <span class="card-id">#{{ record.id }}</span>
             <span class="tag-name">{{ record.remark }}</span>
+            <a-tag v-if="record.category" color="blue">{{ record.category }}</a-tag>
             <div class="card-actions" @click.stop>
               <a-tooltip :title="t('info')">
                 <InfoCircleOutlined class="row-action-trigger" @click="openStats(record)" />
@@ -548,9 +583,9 @@ function showQrCodeMenu(dbInbound) {
       </a-modal>
 
       <!-- ====================== Desktop: a-table ======================== -->
-      <a-table v-else :columns="columns" :data-source="sortedInbounds" :row-key="(r) => r.id"
+      <TableSortable v-else :columns="columns" :data-source="sortedInbounds" :row-key="(r) => r.id"
         :pagination="paginationFor(sortedInbounds)" :scroll="{ x: 1000 }" :style="{ marginTop: '10px' }" size="small"
-        :row-class-name="(r) => (r.isMultiUser() ? '' : 'hide-expand-icon')" @change="onTableChange">
+        :row-class-name="(r) => (r.isMultiUser() ? '' : 'hide-expand-icon')" @change="onTableChange" @onsort="onReorder">
         <!-- Per-inbound client list, expanded by clicking the row's
              default expand chevron. Hidden via row-class-name for
              non-multi-user inbounds (matches legacy behavior). -->
@@ -568,7 +603,10 @@ function showQrCodeMenu(dbInbound) {
             @toggle-enable-client="(p) => emit('toggle-enable-client', p)" />
         </template>
 
-        <template #bodyCell="{ column, record }">
+        <template #bodyCell="{ column, record, index }">
+          <template v-if="column.key === 'sort'">
+            <TableSortableTrigger v-if="canReorder" :item-index="index" />
+          </template>
           <!-- ============== Action dropdown ============== -->
           <template v-if="column.key === 'action'">
             <div class="action-buttons">
@@ -753,7 +791,7 @@ function showQrCodeMenu(dbInbound) {
           </template>
 
         </template>
-      </a-table>
+      </TableSortable>
     </a-space>
   </a-card>
 </template>

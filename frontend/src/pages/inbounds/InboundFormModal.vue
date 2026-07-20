@@ -547,6 +547,7 @@ async function submit() {
       down: dbForm.value.down || 0,
       total: dbForm.value.total,
       remark: dbForm.value.remark,
+      category: dbForm.value.category.trim(),
       enable: dbForm.value.enable,
       expiryTime: dbForm.value.expiryTime,
       trafficReset: dbForm.value.trafficReset,
@@ -634,6 +635,9 @@ watch(
           </a-form-item>
           <a-form-item :label="t('pages.inbounds.remark')">
             <a-input v-model:value="dbForm.remark" />
+          </a-form-item>
+          <a-form-item :label="t('pages.inbounds.category')">
+            <a-input v-model:value="dbForm.category" />
           </a-form-item>
           <a-form-item v-if="selectableNodes.length > 0" :label="t('pages.inbounds.deployTo')">
             <a-select v-model:value="dbForm.nodeId" :disabled="mode === 'edit'"
@@ -1005,7 +1009,7 @@ watch(
           <a-form-item>
             <template #label>
               <a-tooltip
-                title='Physical interface for outbound traffic. Use "auto" to detect; auto-enabled when Auto system routes is set.'>
+                title="Physical interface for outbound traffic. Use &quot;auto&quot; to detect; auto-enabled when Auto system routes is set.">
                 Auto outbounds interface
               </a-tooltip>
             </template>

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mhsanaei/3x-ui/v3/config"
 	"github.com/mhsanaei/3x-ui/v3/database"
 	"github.com/mhsanaei/3x-ui/v3/database/model"
 	"github.com/mhsanaei/3x-ui/v3/logger"
@@ -87,7 +88,7 @@ var defaultValueMap = map[string]string{
 	"externalTrafficInformEnable": "false",
 	"externalTrafficInformURI":    "",
 	"restartXrayOnClientDisable":  "true",
-	"xrayOutboundTestUrl":         "https://www.google.com/generate_204",
+	"xrayOutboundTestUrl":         "https://www.google.com/",
 
 	// LDAP defaults
 	"ldapEnable":            "false",
@@ -321,6 +322,67 @@ func (s *SettingService) SetXrayOutboundTestUrl(url string) error {
 		return err
 	}
 	return s.setString("xrayOutboundTestUrl", clean)
+}
+
+const outboundMetadataSettingKey = "outboundMetadata"
+
+// GetOutboundMetadata returns panel-only labels keyed by outbound tag.
+func (s *SettingService) GetOutboundMetadata() (string, error) {
+	value, err := s.getString(outboundMetadataSettingKey)
+	if err != nil || value == "" {
+		return "{}", nil
+	}
+	return value, nil
+}
+
+// SetOutboundMetadata stores panel-only labels separately from Xray JSON.
+func (s *SettingService) SetOutboundMetadata(value string) error {
+	var metadata map[string]struct {
+		Source string `json:"source"`
+		Line   string `json:"line"`
+	}
+	if err := json.Unmarshal([]byte(value), &metadata); err != nil {
+		return err
+	}
+	return s.saveSetting(outboundMetadataSettingKey, value)
+}
+
+// EnsureClientIPAccessLog enables the Xray access log used by the incremental
+// client-IP collector. Existing custom access-log paths are preserved.
+func (s *SettingService) EnsureClientIPAccessLog() (bool, error) {
+	raw, err := s.GetXrayConfigTemplate()
+	if err != nil {
+		return false, err
+	}
+	var root map[string]any
+	if err := json.Unmarshal([]byte(raw), &root); err != nil {
+		return false, err
+	}
+	logConfig, _ := root["log"].(map[string]any)
+	if logConfig == nil {
+		logConfig = map[string]any{}
+		root["log"] = logConfig
+	}
+	if access, _ := logConfig["access"].(string); access != "" && access != "none" {
+		return false, nil
+	}
+	logConfig["access"] = config.GetLogFolder() + "/access.log"
+	next, err := json.Marshal(root)
+	if err != nil {
+		return false, err
+	}
+	return true, s.saveSetting("xrayTemplateConfig", string(next))
+}
+
+func (s *SettingService) EnsureHTTP200TestURL() error {
+	value, err := s.GetXrayOutboundTestUrl()
+	if err != nil {
+		return err
+	}
+	if value == "https://www.google.com/generate_204" {
+		return s.SetXrayOutboundTestUrl("https://www.google.com/")
+	}
+	return nil
 }
 
 func (s *SettingService) GetListen() (string, error) {

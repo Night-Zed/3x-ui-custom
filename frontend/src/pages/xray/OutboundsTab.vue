@@ -33,11 +33,14 @@ const props = defineProps({
   testingAll: { type: Boolean, default: false },
   inboundTags: { type: Array, default: () => [] },
   isMobile: { type: Boolean, default: false },
+  outboundMetadata: { type: Object, default: () => ({}) },
 });
 
 const emit = defineEmits(['reset-traffic', 'test', 'test-all', 'show-warp', 'show-nord', 'delete']);
 
 const testMode = ref('tcp');
+const sourceFilter = ref('');
+const lineFilter = ref('');
 
 // === Modal state ====================================================
 const modalOpen = ref(false);
@@ -59,7 +62,11 @@ function openEdit(idx) {
     .map((o) => o.tag);
   modalOpen.value = true;
 }
-function onConfirm(outbound) {
+function onConfirm(outbound, metadata) {
+  const oldTag = editingOutbound.value?.tag;
+  if (oldTag && oldTag !== outbound.tag) delete props.outboundMetadata[oldTag];
+  if (metadata.source || metadata.line) props.outboundMetadata[outbound.tag] = metadata;
+  else delete props.outboundMetadata[outbound.tag];
   if (editingIndex.value == null) {
     if (!outbound.tag) return;
     props.templateSettings.outbounds.push(outbound);
@@ -148,6 +155,42 @@ function showSecurity(security) {
   return security === 'tls' || security === 'reality';
 }
 
+function originalIndex(record) {
+  return record.key;
+}
+
+function metadataKey(record) {
+  return `${record?.metadata?.source || ''}\u0000${record?.metadata?.line || ''}`;
+}
+
+function isExcludedFromGrouping(record) {
+  return record?.tag === 'direct' || record?.tag === 'blocked';
+}
+
+const groupColors = computed(() => {
+  const colors = new Map();
+  for (const outbound of props.templateSettings?.outbounds || []) {
+    if (isExcludedFromGrouping(outbound)) continue;
+    const key = metadataKey({ metadata: props.outboundMetadata[outbound.tag] || {} });
+    if (!colors.has(key)) colors.set(key, `hsl(${colors.size * 137.508}deg 88% 58%)`);
+  }
+  return colors;
+});
+
+function outboundRowProps(record, index) {
+  const current = rows.value[index];
+  if (!current || isExcludedFromGrouping(current)) return {};
+  return {
+    style: { '--outbound-group-color': groupColors.value.get(metadataKey(current)) },
+    class: 'outbound-metadata-group',
+  };
+}
+
+function metadataTagStyle(record) {
+  const color = groupColors.value.get(metadataKey(record));
+  return color ? { color, borderColor: color } : {};
+}
+
 function hasBreakdown(r) {
   if (!r) return false;
   if (r.endpoints?.length) return true;
@@ -159,6 +202,8 @@ function hasBreakdown(r) {
 const columns = computed(() => [
   { title: '#', key: 'action', align: 'center', width: 100 },
   { title: 'Tag', key: 'identity', align: 'left' },
+  { title: '来源', key: 'source', align: 'left', width: 130 },
+  { title: '线路', key: 'line', align: 'left', width: 130 },
   { title: t('pages.inbounds.address'), key: 'address', align: 'left' },
   { title: t('pages.inbounds.traffic'), key: 'traffic', align: 'left', width: 200 },
   { title: t('pages.xray.latency') !== 'pages.xray.latency' ? t('pages.xray.latency') : 'Latency', key: 'testResult', align: 'left', width: 140 },
@@ -167,8 +212,25 @@ const columns = computed(() => [
 
 const rows = computed(() => {
   if (!props.templateSettings?.outbounds) return [];
-  return props.templateSettings.outbounds.map((o, i) => ({ key: i, ...o }));
+  return props.templateSettings.outbounds.map((o, i) => ({
+    key: i, ...o, metadata: props.outboundMetadata[o.tag] || {},
+  })).filter((row) => (!sourceFilter.value || row.metadata.source === sourceFilter.value)
+    && (!lineFilter.value || row.metadata.line === lineFilter.value));
 });
+
+const sourceOptions = computed(() => [...new Set(
+  Object.values(props.outboundMetadata).map((item) => item?.source?.trim()).filter(Boolean),
+)].sort());
+
+const lineOptions = computed(() => [...new Set(
+  Object.values(props.outboundMetadata)
+    .filter((item) => !sourceFilter.value || item?.source === sourceFilter.value)
+    .map((item) => item?.line?.trim()).filter(Boolean),
+)].sort());
+
+function onSourceFilterChange() {
+  lineFilter.value = '';
+}
 </script>
 
 <template>
@@ -177,6 +239,14 @@ const rows = computed(() => {
     <a-row :gutter="[12, 12]" align="middle" justify="space-between">
       <a-col :xs="24" :sm="12">
         <a-space size="small" wrap>
+          <a-select v-if="sourceOptions.length" v-model:value="sourceFilter" allow-clear placeholder="来源"
+            :style="{ width: '150px' }" @change="onSourceFilterChange">
+            <a-select-option v-for="source in sourceOptions" :key="source" :value="source">{{ source }}</a-select-option>
+          </a-select>
+          <a-select v-if="lineOptions.length" v-model:value="lineFilter" allow-clear placeholder="线路"
+            :style="{ width: '150px' }">
+            <a-select-option v-for="line in lineOptions" :key="line" :value="line">{{ line }}</a-select-option>
+          </a-select>
           <a-button type="primary" @click="openAdd">
             <template #icon>
               <PlusOutlined />
@@ -248,10 +318,10 @@ const rows = computed(() => {
             </a-button>
             <template #overlay>
               <a-menu>
-                <a-menu-item v-if="index > 0" @click="setFirst(index)">
+                <a-menu-item v-if="originalIndex(record) > 0" @click="setFirst(originalIndex(record))">
                   <VerticalAlignTopOutlined />
                 </a-menu-item>
-                <a-menu-item @click="openEdit(index)">
+                <a-menu-item @click="openEdit(originalIndex(record))">
                   <EditOutlined /> {{ t('edit') }}
                 </a-menu-item>
                 <a-menu-item @click="emit('reset-traffic', record.tag || '')">
@@ -274,7 +344,7 @@ const rows = computed(() => {
           <span class="traffic-sep" />
           <span class="traffic-down">↓ {{ SizeFormatter.sizeFormat(trafficFor(record).down) }}</span>
           <span class="card-test">
-            <a-popover v-if="testResult(index)" placement="topRight"
+            <a-popover v-if="testResult(originalIndex(record))" placement="topRight"
               :overlay-class-name="'outbound-test-popover'">
               <template #content>
                 <div class="timing-breakdown">
@@ -306,7 +376,7 @@ const rows = computed(() => {
             </a-popover>
             <LoadingOutlined v-else-if="isTesting(index)" />
             <a-button type="primary" shape="circle" size="small" :loading="isTesting(index)"
-              :disabled="isUntestable(record, testMode) || isTesting(index)" @click="emit('test', index, testMode)">
+              :disabled="isUntestable(record, testMode) || isTesting(originalIndex(record))" @click="emit('test', originalIndex(record), testMode)">
               <template #icon>
                 <ThunderboltOutlined />
               </template>
@@ -317,14 +387,15 @@ const rows = computed(() => {
     </template>
 
     <!-- Desktop: table -->
-    <a-table v-else :columns="columns" :data-source="rows" :row-key="(r) => r.key" :pagination="false" size="small">
+    <a-table v-else :columns="columns" :data-source="rows" :row-key="(r) => r.key" :pagination="false" size="small"
+      :custom-row="outboundRowProps">
       <template #bodyCell="{ column, record, index }">
         <template v-if="column.key === 'action'">
           <div class="action-cell">
             <span class="row-index">{{ index + 1 }}</span>
 
             <div class="action-buttons">
-              <a-button shape="circle" size="small" @click="openEdit(index)">
+              <a-button shape="circle" size="small" @click="openEdit(originalIndex(record))">
                 <template #icon>
                     <EditOutlined />
                   </template>
@@ -338,19 +409,19 @@ const rows = computed(() => {
                 </a-button>
                 <template #overlay>
                   <a-menu>
-                    <a-menu-item v-if="index > 0" @click="setFirst(index)">
+                    <a-menu-item v-if="originalIndex(record) > 0" @click="setFirst(originalIndex(record))">
                       <VerticalAlignTopOutlined /> Move to top
                     </a-menu-item>
-                    <a-menu-item :disabled="index === 0" @click="moveUp(index)">
+                    <a-menu-item :disabled="originalIndex(record) === 0" @click="moveUp(originalIndex(record))">
                       <ArrowUpOutlined />
                     </a-menu-item>
-                    <a-menu-item :disabled="index === rows.length - 1" @click="moveDown(index)">
+                    <a-menu-item :disabled="originalIndex(record) === rows.length - 1" @click="moveDown(originalIndex(record))">
                       <ArrowDownOutlined />
                     </a-menu-item>
                     <a-menu-item @click="emit('reset-traffic', record.tag || '')">
                       <RetweetOutlined /> Reset traffic
                     </a-menu-item>
-                    <a-menu-item class="danger" @click="confirmDelete(index)">
+                    <a-menu-item class="danger" @click="confirmDelete(originalIndex(record))">
                       <DeleteOutlined /> Delete
                     </a-menu-item>
                   </a-menu>
@@ -376,6 +447,15 @@ const rows = computed(() => {
               </template>
             </div>
           </div>
+        </template>
+
+        <template v-else-if="column.key === 'source'">
+          <a-tag v-if="record.metadata.source" :style="metadataTagStyle(record)">{{ record.metadata.source }}</a-tag>
+          <span v-else class="empty">—</span>
+        </template>
+        <template v-else-if="column.key === 'line'">
+          <a-tag v-if="record.metadata.line" :style="metadataTagStyle(record)">{{ record.metadata.line }}</a-tag>
+          <span v-else class="empty">—</span>
         </template>
 
         <template v-else-if="column.key === 'address'">
@@ -441,7 +521,8 @@ const rows = computed(() => {
       </template>
     </a-table>
 
-    <OutboundFormModal v-model:open="modalOpen" :outbound="editingOutbound" :existing-tags="existingTags"
+    <OutboundFormModal v-model:open="modalOpen" :outbound="editingOutbound"
+      :metadata="editingOutbound ? outboundMetadata[editingOutbound.tag] : {}" :existing-tags="existingTags"
       @confirm="onConfirm" />
   </a-space>
 </template>
@@ -471,6 +552,10 @@ const rows = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+:deep(.outbound-metadata-group > td:first-child) {
+  box-shadow: inset 5px 0 var(--outbound-group-color);
 }
 
 .card-head {

@@ -246,6 +246,7 @@
       "operate": "Menu",
       "enable": "Ativado",
       "remark": "Observação",
+      "category": "Categoria",
       "node": "Nó",
       "deployTo": "Implantar em",
       "localPanel": "Painel local",

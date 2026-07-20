@@ -246,6 +246,7 @@
       "operate": "Menú",
       "enable": "Habilitar",
       "remark": "Notas",
+      "category": "Categoría",
       "node": "Nodo",
       "deployTo": "Desplegar en",
       "localPanel": "Panel local",

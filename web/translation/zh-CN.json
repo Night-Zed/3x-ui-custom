@@ -246,6 +246,7 @@
       "operate": "菜单",
       "enable": "启用",
       "remark": "备注",
+      "category": "分类",
       "node": "节点",
       "deployTo": "部署到",
       "localPanel": "本地面板",

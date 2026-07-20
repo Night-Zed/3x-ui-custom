@@ -124,7 +124,8 @@ func (s *InboundService) enrichClientStats(db *gorm.DB, inbounds []*model.Inboun
 func (s *InboundService) GetInbounds(userId int) ([]*model.Inbound, error) {
 	db := database.GetDB()
 	var inbounds []*model.Inbound
-	err := db.Model(model.Inbound{}).Preload("ClientStats").Where("user_id = ?", userId).Find(&inbounds).Error
+	err := db.Model(model.Inbound{}).Preload("ClientStats").Where("user_id = ?", userId).
+		Order("CASE WHEN display_order = 0 THEN 1 ELSE 0 END").Order("display_order").Order("id").Find(&inbounds).Error
 	if err != nil && err != gorm.ErrRecordNotFound {
 		return nil, err
 	}
@@ -142,6 +143,43 @@ func (s *InboundService) GetAllInbounds() ([]*model.Inbound, error) {
 	}
 	s.enrichClientStats(db, inbounds)
 	return inbounds, nil
+}
+
+// SetInboundOrder persists the complete user-visible inbound order.
+func (s *InboundService) SetInboundOrder(userID int, ids []int) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	seen := make(map[int]struct{}, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			return common.NewError("invalid inbound id")
+		}
+		if _, ok := seen[id]; ok {
+			return common.NewError("duplicate inbound id")
+		}
+		seen[id] = struct{}{}
+	}
+	db := database.GetDB()
+	var count int64
+	if err := db.Model(model.Inbound{}).Where("user_id = ?", userID).Count(&count).Error; err != nil {
+		return err
+	}
+	if count != int64(len(ids)) {
+		return common.NewError("inbound list changed, refresh and try again")
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		for index, id := range ids {
+			result := tx.Model(model.Inbound{}).Where("id = ? AND user_id = ?", id, userID).Update("display_order", index+1)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return common.NewError("inbound not found")
+			}
+		}
+		return nil
+	})
 }
 
 func (s *InboundService) GetInboundsByTrafficReset(period string) ([]*model.Inbound, error) {
@@ -355,6 +393,11 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 	}
 
 	db := database.GetDB()
+	if inbound.DisplayOrder == 0 {
+		var maxOrder int
+		db.Model(model.Inbound{}).Where("user_id = ?", inbound.UserId).Select("COALESCE(MAX(display_order), 0)").Scan(&maxOrder)
+		inbound.DisplayOrder = maxOrder + 1
+	}
 	tx := db.Begin()
 	defer func() {
 		if err == nil {
@@ -622,6 +665,7 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 
 	oldInbound.Total = inbound.Total
 	oldInbound.Remark = inbound.Remark
+	oldInbound.Category = inbound.Category
 	oldInbound.Enable = inbound.Enable
 	oldInbound.ExpiryTime = inbound.ExpiryTime
 	oldInbound.TrafficReset = inbound.TrafficReset

@@ -1,0 +1,122 @@
+name: Release custom 3X-UI
+
+on:
+  push:
+    tags:
+      - "custom-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+      - name: Test backend
+        run: |
+          go list ./... | grep -v '/frontend/node_modules/' > /tmp/go-packages.txt
+          go test $(cat /tmp/go-packages.txt)
+          go vet ./web/service ./web/controller ./web/job
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        platform: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Install cross compiler
+        run: |
+          case "${{ matrix.platform }}" in
+            amd64) bootlin_arch="x86-64" ;;
+            arm64) bootlin_arch="aarch64" ;;
+          esac
+          base="https://toolchains.bootlin.com/downloads/releases/toolchains/${bootlin_arch}/tarballs"
+          archive=$(curl -fsSL "${base}/" | grep -oE "${bootlin_arch}--musl--stable-[^\"]+\\.tar\\.xz" | sort -r | head -n1)
+          test -n "${archive}"
+          curl -fsSL -o "/tmp/${archive}" "${base}/${archive}"
+          tar -xf "/tmp/${archive}" -C /tmp
+          toolchain=$(find /tmp -maxdepth 1 -type d -name "${bootlin_arch}--musl--stable-*" | head -n1)
+          compiler=$(find "${toolchain}/bin" -name '*-gcc.br_real' -type f -executable | head -n1)
+          printf 'CC=%s\n' "${compiler}" >> "${GITHUB_ENV}"
+      - name: Build static binary
+        env:
+          CGO_ENABLED: "1"
+          GOOS: linux
+          GOARCH: ${{ matrix.platform }}
+        run: go build -ldflags "-w -s -linkmode external -extldflags '-static'" -o x-ui-bin main.go
+      - name: Package
+        run: |
+          mkdir -p x-ui/bin
+          install -m 0755 x-ui-bin x-ui/x-ui
+          install -m 0755 x-ui.sh x-ui/x-ui.sh
+          cp x-ui.service.debian x-ui.service.arch x-ui.service.rhel x-ui/
+          xray_version="v26.4.25"
+          if [[ "${{ matrix.platform }}" == "amd64" ]]; then
+            xray_asset="Xray-linux-64.zip"
+          else
+            xray_asset="Xray-linux-arm64-v8a.zip"
+          fi
+          curl -fsSL -o /tmp/xray.zip "https://github.com/XTLS/Xray-core/releases/download/${xray_version}/${xray_asset}"
+          unzip -q /tmp/xray.zip -d x-ui/bin
+          rm -f x-ui/bin/geoip.dat x-ui/bin/geosite.dat
+          mv x-ui/bin/xray "x-ui/bin/xray-linux-${{ matrix.platform }}"
+          curl -fsSL -o x-ui/bin/geoip.dat https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat
+          curl -fsSL -o x-ui/bin/geosite.dat https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat
+          curl -fsSL -o x-ui/bin/geoip_IR.dat https://github.com/chocolate4u/Iran-v2ray-rules/releases/latest/download/geoip.dat
+          curl -fsSL -o x-ui/bin/geosite_IR.dat https://github.com/chocolate4u/Iran-v2ray-rules/releases/latest/download/geosite.dat
+          curl -fsSL -o x-ui/bin/geoip_RU.dat https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geoip.dat
+          curl -fsSL -o x-ui/bin/geosite_RU.dat https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geosite.dat
+          tar -czf "x-ui-linux-${{ matrix.platform }}.tar.gz" x-ui
+          sha256sum "x-ui-linux-${{ matrix.platform }}.tar.gz" > "x-ui-linux-${{ matrix.platform }}.tar.gz.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: x-ui-linux-${{ matrix.platform }}
+          path: |
+            x-ui-linux-${{ matrix.platform }}.tar.gz
+            x-ui-linux-${{ matrix.platform }}.tar.gz.sha256
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: release
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          generate_release_notes: true
+          make_latest: true

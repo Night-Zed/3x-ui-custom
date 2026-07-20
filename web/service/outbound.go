@@ -29,10 +29,10 @@ import (
 // It handles outbound traffic monitoring and statistics.
 type OutboundService struct{}
 
-// httpTestSemaphore serialises HTTP-mode probes (each one spawns a temp xray
-// instance, which is too expensive to run in parallel). TCP-mode probes are
-// dial-only and don't need the semaphore.
-var httpTestSemaphore sync.Mutex
+// httpTestSemaphore bounds temporary HTTP test Xray processes. Three probes
+// keep automatic failover responsive without allowing a large outbound list
+// to exhaust a small VPS.
+var httpTestSemaphore = make(chan struct{}, 3)
 
 func (s *OutboundService) AddTraffic(traffics []*xray.Traffic, clientTraffics []*xray.ClientTraffic) (error, bool) {
 	var err error
@@ -299,17 +299,11 @@ func numAsInt(v any) int {
 
 func (s *OutboundService) testOutboundHTTP(outboundJSON string, testURL string, allOutboundsJSON string) (*TestOutboundResult, error) {
 	if testURL == "" {
-		testURL = "https://www.google.com/generate_204"
+		testURL = "https://www.google.com/"
 	}
 
-	if !httpTestSemaphore.TryLock() {
-		return &TestOutboundResult{
-			Mode:    "http",
-			Success: false,
-			Error:   "Another outbound test is already running, please wait",
-		}, nil
-	}
-	defer httpTestSemaphore.Unlock()
+	httpTestSemaphore <- struct{}{}
+	defer func() { <-httpTestSemaphore }()
 
 	var testOutbound map[string]any
 	if err := json.Unmarshal([]byte(outboundJSON), &testOutbound); err != nil {

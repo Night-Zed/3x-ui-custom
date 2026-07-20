@@ -133,6 +133,17 @@ export const sections = [
       },
       {
         method: 'POST',
+        path: '/panel/api/inbounds/reorder',
+        summary: 'Persist the complete inbound display order for the authenticated user.',
+        params: [
+          { name: 'ids', in: 'body', type: 'string', desc: 'JSON array of inbound IDs in the desired order.' },
+        ],
+        body: '{\n  "ids": "[3,1,2]"\n}',
+      },
+      { method: 'POST', path: '/panel/api/inbounds/:id/clientIps/:email', summary: 'Return persisted source IP history and block state for one inbound client.' },
+      { method: 'POST', path: '/panel/api/inbounds/:id/clientIps/:email/block', summary: 'Block or unblock one source IP for one inbound client.', params: [{ name: 'ip', in: 'body (form)', type: 'string', desc: 'Source IP.' }, { name: 'blocked', in: 'body (form)', type: 'boolean', desc: 'true to block; false to unblock.' }] },
+      {
+        method: 'POST',
         path: '/panel/api/inbounds/setEnable/:id',
         summary: 'Toggle only the enable flag without serialising the whole settings JSON. Recommended for UI switches on large inbounds.',
         params: [
@@ -770,7 +781,7 @@ export const sections = [
         summary: 'Save the Xray JSON config template and optionally the outbound test URL. Both are sent as form fields.',
         params: [
           { name: 'xraySetting', in: 'body (form)', type: 'string', desc: 'Full Xray JSON config template.' },
-          { name: 'outboundTestUrl', in: 'body (form)', type: 'string', desc: 'URL used for outbound reachability tests. Defaults to https://www.google.com/generate_204.' },
+          { name: 'outboundTestUrl', in: 'body (form)', type: 'string', desc: 'URL used for outbound reachability tests. Defaults to an HTTP 200 endpoint.' },
         ],
       },
       {
@@ -815,6 +826,10 @@ export const sections = [
         ],
         body: 'outbound={"protocol":"freedom","settings":{}}&mode=tcp',
       },
+      { method: 'POST', path: '/panel/xray/disaster', summary: 'Return the persisted disaster-switch configuration and automatic switch records.' },
+      { method: 'POST', path: '/panel/xray/disaster/node', summary: 'Save the hidden Shadowsocks fallback outbound.', params: [{ name: 'node', in: 'body (form)', type: 'string', desc: 'JSON-encoded Shadowsocks outbound.' }] },
+      { method: 'POST', path: '/panel/xray/disaster/mode', summary: 'Save manual or automatic disaster-mode selections.', params: [{ name: 'kind', in: 'body (form)', type: 'string', desc: 'manual or auto.' }, { name: 'ruleIndexes', in: 'body (form)', type: 'string', desc: 'JSON array of routing-rule indexes.' }, { name: 'outboundTags', in: 'body (form)', type: 'string', desc: 'JSON array of monitored outbound tags for auto mode.' }, { name: 'interval', in: 'body (form)', type: 'integer', desc: 'HTTP probe interval in seconds.' }] },
+      { method: 'POST', path: '/panel/xray/disaster/toggle', summary: 'Enable or disable manual/automatic disaster switching.', params: [{ name: 'kind', in: 'body (form)', type: 'string', desc: 'manual or auto.' }, { name: 'enabled', in: 'body (form)', type: 'boolean', desc: 'Whether the mode is enabled.' }] },
     ],
   },
 

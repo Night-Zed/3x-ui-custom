@@ -246,6 +246,7 @@
       "operate": "Menü",
       "enable": "Etkin",
       "remark": "Açıklama",
+      "category": "Kategori",
       "node": "Düğüm",
       "deployTo": "Şuraya dağıt",
       "localPanel": "Yerel panel",

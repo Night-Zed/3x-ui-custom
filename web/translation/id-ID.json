@@ -246,6 +246,7 @@
       "operate": "Menu",
       "enable": "Aktifkan",
       "remark": "Catatan",
+      "category": "Kategori",
       "node": "Node",
       "deployTo": "Terapkan ke",
       "localPanel": "Panel lokal",

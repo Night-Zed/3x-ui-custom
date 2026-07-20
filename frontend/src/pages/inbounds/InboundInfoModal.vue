@@ -134,25 +134,19 @@ function formatIpInfo(record) {
 }
 
 async function loadClientIps() {
-  if (!clientStats.value?.email) return;
+  if (!clientSettings.value?.email) return;
   refreshing.value = true;
   try {
-    const msg = await HttpUtil.post(`/panel/api/inbounds/clientIps/${clientStats.value.email}`);
+    const msg = await HttpUtil.post(`/panel/api/inbounds/${dbInbound.value.id}/clientIps/${encodeURIComponent(clientSettings.value.email)}`);
     if (!msg?.success) {
       clientIpsText.value = msg?.obj || 'No IP record';
       clientIpsArray.value = [];
       return;
     }
-    let ips = msg.obj;
-    if (typeof ips === 'string') {
-      try { ips = JSON.parse(ips); }
-      catch (_e) { clientIpsText.value = String(ips); clientIpsArray.value = [String(ips)]; return; }
-    }
-    if (ips && !Array.isArray(ips) && typeof ips === 'object') ips = [ips];
-    if (Array.isArray(ips) && ips.length > 0) {
-      const arr = ips.map(formatIpInfo).filter(Boolean);
-      clientIpsArray.value = arr;
-      clientIpsText.value = arr.join(' | ');
+    const ips = Array.isArray(msg.obj) ? msg.obj : [];
+    if (ips.length > 0) {
+      clientIpsArray.value = ips;
+      clientIpsText.value = '';
     } else {
       clientIpsArray.value = [];
       clientIpsText.value = String(ips || t('tgbot.noIpRecord'));
@@ -160,6 +154,14 @@ async function loadClientIps() {
   } finally {
     refreshing.value = false;
   }
+}
+
+async function setClientIpBlocked(item, blocked) {
+  const msg = await HttpUtil.post(`/panel/api/inbounds/${dbInbound.value.id}/clientIps/${encodeURIComponent(clientSettings.value.email)}/block`, {
+    ip: item.ip,
+    blocked: String(blocked),
+  });
+  if (msg?.success) await loadClientIps();
 }
 
 async function clearClientIps() {
@@ -239,13 +241,7 @@ watch(() => props.open, (next) => {
   // Auto-load IP log if it'll be visible.
   clientIpsArray.value = [];
   clientIpsText.value = '';
-  if (
-    props.ipLimitEnable
-    && clientSettings.value?.limitIp > 0
-    && clientStats.value?.email
-  ) {
-    loadClientIps();
-  }
+  if (clientSettings.value?.email) loadClientIps();
 });
 
 function close() {
@@ -352,13 +348,16 @@ const showSubscriptionTab = computed(
                 <td>{{ t('pages.inbounds.IPLimit') }}</td>
                 <td><a-tag>{{ clientSettings.limitIp }}</a-tag></td>
               </tr>
-              <tr v-if="ipLimitEnable && clientSettings.limitIp > 0">
-                <td>{{ t('pages.inbounds.IPLimitlog') }}</td>
+              <tr v-if="clientSettings.email">
+                <td>来源 IP</td>
                 <td>
                   <div class="ip-log">
                     <div v-if="clientIpsArray.length > 0">
-                      <a-tag v-for="(item, idx) in clientIpsArray" :key="idx" color="blue" class="ip-log-row">{{ item
-                      }}</a-tag>
+                      <div v-for="item in clientIpsArray" :key="item.ip" class="ip-log-row">
+                        <a-tag :color="item.blocked ? 'red' : 'blue'">{{ formatIpInfo(item) }}</a-tag>
+                        <a-button v-if="item.blocked" size="small" @click="setClientIpBlocked(item, false)">解除拉黑</a-button>
+                        <a-button v-else size="small" danger @click="setClientIpBlocked(item, true)">拉黑 IP</a-button>
+                      </div>
                     </div>
                     <a-tag v-else>{{ clientIpsText || t('tgbot.noIpRecord') }}</a-tag>
                   </div>

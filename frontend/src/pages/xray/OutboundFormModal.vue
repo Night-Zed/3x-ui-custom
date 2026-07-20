@@ -34,6 +34,7 @@ const { t } = useI18n();
 const props = defineProps({
   open: { type: Boolean, default: false },
   outbound: { type: Object, default: null },
+  metadata: { type: Object, default: () => ({}) },
   existingTags: { type: Array, default: () => [] },
 });
 
@@ -66,6 +67,7 @@ const linkInput = ref('');
 // switch so users can copy/paste a full JSON config when the structured
 // form doesn't reach a field.
 const advancedJson = ref('');
+const metadataDraft = ref({ source: '', line: '' });
 
 watch(() => props.open, (next) => {
   if (!next) return;
@@ -78,6 +80,7 @@ watch(() => props.open, (next) => {
   }
   activeKey.value = '1';
   linkInput.value = '';
+  metadataDraft.value = { source: props.metadata?.source || '', line: props.metadata?.line || '' };
   primeAdvancedJson();
 });
 
@@ -177,7 +180,7 @@ function onOk() {
     message.error('Tag already used by another outbound');
     return;
   }
-  emit('confirm', outbound.value.toJson());
+  emit('confirm', outbound.value.toJson(), { source: metadataDraft.value.source.trim(), line: metadataDraft.value.line.trim() });
 }
 
 // ============== Link → outbound ==============
@@ -252,6 +255,12 @@ function regenerateWgKeys() {
           <!-- Tag -->
           <a-form-item label="Tag" :validate-status="tagValidateStatus" :help="tagHelp" has-feedback>
             <a-input v-model:value="outbound.tag" placeholder="unique-tag" />
+          </a-form-item>
+          <a-form-item label="来源">
+            <a-input v-model:value="metadataDraft.source" />
+          </a-form-item>
+          <a-form-item label="线路">
+            <a-input v-model:value="metadataDraft.line" />
           </a-form-item>
 
           <!-- Send through -->

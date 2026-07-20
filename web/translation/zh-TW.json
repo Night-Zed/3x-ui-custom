@@ -246,6 +246,7 @@
       "operate": "選單",
       "enable": "啟用",
       "remark": "備註",
+      "category": "分類",
       "node": "節點",
       "deployTo": "部署到",
       "localPanel": "本機面板",

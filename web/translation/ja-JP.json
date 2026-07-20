@@ -246,6 +246,7 @@
       "operate": "メニュー",
       "enable": "有効化",
       "remark": "備考",
+      "category": "カテゴリ",
       "node": "ノード",
       "deployTo": "デプロイ先",
       "localPanel": "ローカルパネル",

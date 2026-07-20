@@ -14,8 +14,10 @@ export function useXraySetting() {
   const xraySetting = ref('');
   const oldXraySetting = ref('');
   const templateSettings = ref(null);
-  const outboundTestUrl = ref('https://www.google.com/generate_204');
+  const outboundTestUrl = ref('https://www.google.com/');
+  const outboundMetadata = ref({});
   const oldOutboundTestUrl = ref('');
+  const oldOutboundMetadata = ref('{}');
   const inboundTags = ref([]);
   const clientReverseTags = ref([]);
   const restartResult = ref('');
@@ -46,8 +48,10 @@ export function useXraySetting() {
     syncing = false;
     inboundTags.value = obj.inboundTags || [];
     clientReverseTags.value = obj.clientReverseTags || [];
-    outboundTestUrl.value = obj.outboundTestUrl || 'https://www.google.com/generate_204';
+    outboundTestUrl.value = obj.outboundTestUrl || 'https://www.google.com/';
     oldOutboundTestUrl.value = outboundTestUrl.value;
+    outboundMetadata.value = obj.outboundMetadata || {};
+    oldOutboundMetadata.value = JSON.stringify(outboundMetadata.value);
     fetched.value = true;
     saveDisabled.value = true;
   }
@@ -85,7 +89,8 @@ export function useXraySetting() {
     try {
       const msg = await HttpUtil.post('/panel/xray/update', {
         xraySetting: xraySetting.value,
-        outboundTestUrl: outboundTestUrl.value || 'https://www.google.com/generate_204',
+        outboundTestUrl: outboundTestUrl.value || 'https://www.google.com/',
+        outboundMetadata: JSON.stringify(outboundMetadata.value),
       });
       if (msg?.success) await fetchAll();
     } finally {
@@ -201,7 +206,8 @@ export function useXraySetting() {
     timer = setInterval(() => {
       saveDisabled.value =
         oldXraySetting.value === xraySetting.value
-        && oldOutboundTestUrl.value === outboundTestUrl.value;
+        && oldOutboundTestUrl.value === outboundTestUrl.value
+        && oldOutboundMetadata.value === JSON.stringify(outboundMetadata.value);
     }, DIRTY_POLL_MS);
   }
   function stopDirtyPoll() {
@@ -226,6 +232,7 @@ export function useXraySetting() {
     xraySetting,
     templateSettings,
     outboundTestUrl,
+    outboundMetadata,
     inboundTags,
     clientReverseTags,
     restartResult,
