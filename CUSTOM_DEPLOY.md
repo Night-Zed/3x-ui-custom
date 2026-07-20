@@ -22,7 +22,7 @@ bash <(curl -fsSL "https://raw.githubusercontent.com/Night-Zed/3x-ui-custom/cust
 升级已有 VPS：
 
 ```bash
-bash <(curl -fsSL "https://raw.githubusercontent.com/Night-Zed/3x-ui-custom/custom-v3.0.2-r2/scripts/custom-update.sh") "custom-v3.0.2-r2"
+bash <(curl -fsSL "https://raw.githubusercontent.com/Night-Zed/3x-ui-custom/custom-v3.0.2-r1/scripts/custom-update.sh") "custom-v3.0.2-r1"
 ```
 
 ## 私有仓库部署
