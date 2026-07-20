@@ -4,6 +4,15 @@ on:
   push:
     tags:
       - "custom-v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing custom release tag to build
+        required: true
+        type: string
+
+env:
+  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
 
 permissions:
   contents: write
@@ -13,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.RELEASE_TAG }}
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -42,6 +53,8 @@ jobs:
         platform: [amd64, arm64]
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.RELEASE_TAG }}
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -117,6 +130,7 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.RELEASE_TAG }}
           files: release/*
           generate_release_notes: true
           make_latest: true
